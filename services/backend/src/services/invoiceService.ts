@@ -16,7 +16,12 @@ interface InvoiceRow {
 class InvoiceService {
   static async list( userId: string, status?: string, operator?: string): Promise<Invoice[]> {
     let q = db<InvoiceRow>('invoices').where({ userId: userId });
-    if (status) q = q.andWhereRaw(" status "+ operator + " '"+ status +"'");
+     if (status) {
+    const allowedOps = new Set(['=', '!=', '<', '<=', '>', '>=', 'like', 'ilike']);
+    const op = operator && allowedOps.has(operator.toLowerCase()) ? operator.toLowerCase() : '=';
+
+    q = q.andWhere('status', op as any, status);
+  }
     const rows = await q.select();
     const invoices = rows.map(row => ({
       id: row.id,
@@ -53,10 +58,13 @@ class InvoiceService {
       .where({ id: invoiceId, userId })
       .update({ status: 'paid' });  
     };
-  static async  getInvoice( invoiceId:string): Promise<Invoice> {
+  static async  getInvoice( invoiceId:string, userId: string): Promise<Invoice> {
     const invoice = await db<InvoiceRow>('invoices').where({ id: invoiceId }).first();
     if (!invoice) {
       throw new Error('Invoice not found');
+    }
+    if (invoice.userId !== userId){
+      throw new Error('Invoice does not belong to the user');
     }
     return invoice as Invoice;
   }
@@ -71,8 +79,12 @@ class InvoiceService {
     if (!invoice) {
       throw new Error('Invoice not found');
     }
+    if (!pdfName.toLowerCase().endsWith('.pdf')) {
+      throw new Error('Invalid file name');
+  }
     try {
-      const filePath = `/invoices/${pdfName}`;
+      const filePath = path.normalize(path.join('/invoices', pdfName));
+      console.log(filePath);
       const content = await fs.readFile(filePath, 'utf-8');
       return content;
     } catch (error) {

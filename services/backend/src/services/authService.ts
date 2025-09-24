@@ -5,25 +5,30 @@ import db from '../db';
 import { User,UserRow } from '../types/user';
 import jwtUtils from '../utils/jwt';
 import ejs from 'ejs';
+import bcrypt from 'bcrypt';
 
 const RESET_TTL = 1000 * 60 * 60;         // 1h
 const INVITE_TTL = 1000 * 60 * 60 * 24 * 7; // 7d
+const SALT_ROUNDS = 10;
 
 class AuthService {
 
   static async createUser(user: User) {
+    console.log("Creating user: ", user)
     const existing = await db<UserRow>('users')
       .where({ username: user.username })
       .orWhere({ email: user.email })
       .first();
     if (existing) throw new Error('User already exists with that username or email');
     // create invite token
+    const hashedPassword = await bcrypt.hash(user.password, SALT_ROUNDS);
     const invite_token = crypto.randomBytes(6).toString('hex');
     const invite_token_expires = new Date(Date.now() + INVITE_TTL);
     await db<UserRow>('users')
+    
       .insert({
         username: user.username,
-        password: user.password,
+        password: hashedPassword,
         email: user.email,
         first_name: user.first_name,
         last_name:  user.last_name,
@@ -45,11 +50,11 @@ class AuthService {
     const template = `
       <html>
         <body>
-          <h1>Hello ${user.first_name} ${user.last_name}</h1>
-          <p>Click <a href="${ link }">here</a> to activate your account.</p>
+          <h1>Hello <%= first_name %> <%= last_name %></h1>
+          <p>Click <a href="<%= link %>">here</a> to activate your account.</p>
         </body>
       </html>`;
-    const htmlBody = ejs.render(template);
+    const htmlBody = ejs.render(template, { first_name: user.first_name, last_name: user.last_name, link });
     
     await transporter.sendMail({
       from: "info@example.com",
@@ -77,10 +82,12 @@ class AuthService {
   }
 
   static async authenticate(username: string, password: string) {
+    console.log("llegaron: ", username, password);
     const user = await db<UserRow>('users')
       .where({ username })
       .andWhere('activated', true)
       .first();
+    const valid = await bcrypt.compare(password, user.password);
     if (!user) throw new Error('Invalid email or not activated');
     if (password != user.password) throw new Error('Invalid password');
     return user;
